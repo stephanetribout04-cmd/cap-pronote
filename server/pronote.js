@@ -83,67 +83,97 @@ export function validateCredentials({ username, password }) {
   return { username: login, password };
 }
 
+const PLACEHOLDER_SCHOOL = /^[ée]tablissement\s+[àa]\s+renseigner$/i;
+
 export async function verifyPronote({ url, academie }) {
   const normalized = normalizePronoteUrl(url);
   const academy = validateAcademy(academie);
+  const normalizedUrl = normalized.toString();
 
   const probe = await safeFetch(normalized, { maxBytes: 250_000, timeoutMs: 9000 });
-  if (probe.status < 200 || probe.status >= 400) {
-    throw new ApiError(422, 'not_pronote', 'Aucun Pronote trouvé à cette adresse.');
-  }
   const serverHeader = String(probe.headers.get('server') || '');
-  const looksLikePronote = /pronote/i.test(serverHeader) || /pronote|index-education/i.test(probe.body);
-  if (!looksLikePronote) {
-    throw new ApiError(422, 'not_pronote', 'Aucun Pronote trouvé à cette adresse.');
-  }
+  const directPronote =
+    probe.status >= 200 && probe.status < 400 && (/pronote/i.test(serverHeader) || /pronote|index-education/i.test(probe.body));
+  // Some schools send the web page to their ENT login (CAS/SAML). The Pronote
+  // mobile endpoints still answer on the original address, and `instance` can
+  // read them. This is how Cap detects a Pronote protected by an ENT.
+  const redirectedTo = probe.chain.length > 1 ? new URL(probe.url).host : '';
 
   let info = null;
-  try {
-    info = await withTimeout(instance(probe.url), 12_000, () => new ApiError(504, 'timeout', 'Pronote met trop de temps à répondre.'));
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    throw new ApiError(422, 'pronote_unreadable', 'Pronote répond, mais Cap n’a pas pu lire ses informations. Vérifie l’adresse.');
+  if (directPronote || redirectedTo) {
+    try {
+      info = await withTimeout(
+        instance(directPronote ? probe.url : normalizedUrl),
+        12_000,
+        () => new ApiError(504, 'timeout', 'Pronote met trop de temps à répondre.'),
+      );
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+    }
   }
-  if (!info) throw new ApiError(422, 'pronote_unreadable', 'Pronote répond, mais Cap n’a pas pu lire ses informations.');
+  if (!info) {
+    if (directPronote) {
+      throw new ApiError(422, 'pronote_unreadable', 'Pronote répond, mais Cap n’a pas pu lire ses informations. Vérifie l’adresse.');
+    }
+    throw new ApiError(422, 'not_pronote', 'Aucun Pronote trouvé à cette adresse.');
+  }
 
   const version = Array.isArray(info.version) ? info.version.join('.') : '';
-  const school = String(info.name || '').trim();
+  const rawSchool = String(info.name || '').trim();
+  const school = PLACEHOLDER_SCHOOL.test(rawSchool) ? '' : rawSchool;
+  const ent = directPronote ? null : { host: redirectedTo };
+
+  const checks = [
+    {
+      id: 'pronote',
+      status: 'ok',
+      label: 'Pronote trouvé',
+      detail: version ? `Version ${version}${school ? ` · ${school}` : ''}` : school || 'Instance Pronote accessible.',
+    },
+  ];
+
+  if (ent) {
+    checks.push({
+      id: 'ent',
+      status: 'info',
+      label: 'Accès protégé par l’ENT',
+      detail: `Ton Pronote redirige vers l’ENT ${ent.host}. Cap ne demande jamais ton mot de passe ENT : à l’étape 2, utilise l’onglet « QR code ENT ».`,
+    });
+  }
+
+  checks.push(
+    {
+      id: 'api',
+      status: 'info',
+      label: 'API officielle',
+      detail:
+        'Aucune API publique n’est fournie par Pronote. Cap utilise l’interface interne de Pronote, comme l’application mobile. Ce n’est pas une API officielle reconnue par Index Éducation.',
+    },
+    {
+      id: 'export',
+      status: 'info',
+      label: 'Export et autorisation',
+      detail:
+        'Cap ne peut pas vérifier depuis l’extérieur si ton établissement autorise un export ou un accès tiers. Seul ton lycée ou ton collège peut te le confirmer.',
+    },
+    {
+      id: 'login',
+      status: 'info',
+      label: 'Connexion',
+      detail: ent
+        ? `Connecte-toi une fois à Pronote via ton ENT (${ent.host}) dans ton navigateur, puis lie ton compte avec le QR code Pronote à l’étape 2.`
+        : 'Avec tes identifiants Pronote si l’accès direct est activé par ton établissement. Si ton établissement passe par l’ENT (EduConnect), utilise la liaison par QR code.',
+    },
+  );
 
   return {
     ok: true,
     academie: academy,
-    url: probe.url,
+    url: ent ? normalizedUrl : probe.url,
+    ent,
     school,
     version,
-    checks: [
-      {
-        id: 'pronote',
-        status: 'ok',
-        label: 'Pronote trouvé',
-        detail: version ? `Version ${version}${school ? ` · ${school}` : ''}` : school || 'Instance Pronote accessible.',
-      },
-      {
-        id: 'api',
-        status: 'info',
-        label: 'API officielle',
-        detail:
-          'Aucune API publique n’est fournie par Pronote. Cap utilise l’interface interne de Pronote, comme l’application mobile. Ce n’est pas une API officielle reconnue par Index Éducation.',
-      },
-      {
-        id: 'export',
-        status: 'info',
-        label: 'Export et autorisation',
-        detail:
-          'Cap ne peut pas vérifier depuis l’extérieur si ton établissement autorise un export ou un accès tiers. Seul ton lycée ou ton collège peut te le confirmer.',
-      },
-      {
-        id: 'login',
-        status: 'info',
-        label: 'Connexion',
-        detail:
-          'Avec tes identifiants Pronote si l’accès direct est activé par ton établissement. Si ton établissement passe par l’ENT (EduConnect), utilise la liaison par QR code.',
-      },
-    ],
+    checks,
   };
 }
 
