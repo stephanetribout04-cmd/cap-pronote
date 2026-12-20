@@ -1,0 +1,41 @@
+name: Import source
+on:
+  push:
+    paths:
+      - import/ready
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Extract source
+        run: |
+          set -euo pipefail
+          cat > /tmp/expected.txt <<'EOF'
+          720804f0a2728226ec39a1f294c77d8950888cfbb49d9fb9b67a8637238b281e  part-00
+          f4c445eb35d67e2c7db0b19550b90ce989d97225eaa89b7665072a32fae7c77a  part-01
+          a3983a3af2c225ca7e6f3ee0c4758966c48af60d51f4dc03fa1aa96c30571dde  part-02
+          38caebac482bc13e5c62bd38f9f61de7382e5bdcaa82cb1bed34744424d4dd7f  part-03
+          e8eee7f2d94b919d7d6300ddb7c4eb7c47294a10ca43c4bded91e0a13a8887d4  part-04
+          3eacad66d5d26208ea27f9144e6574155fc23707fdc6481f63fa719ffcbb5112  part-05
+          d5c4011dccded0b3e7a2bf0d9664075ddd609c116d7e29155ca3a9f477391b5c  part-06
+          e06d9d236de9d29a0fa17133e3db6df8134abe4b1614b7eab278351df1c71d08  part-07
+          e55ab636a01b24e5f0db11c7ee5a009c47ddf82a37f142093d076ec6aa7ff748  part-08
+          1d8f3857a3acc4ea6a83237e9339dae1d579a7a3daaa5c22752affd060f301d4  part-09
+          48380b98aad01bc521ddebad167419ec5619db04d23a7dcf768f84308c748e2f  part-10
+          3bad1863eb4751835b2843a8dcf83f7fd269b9d4f5f1e96737a10a9816183b17  part-11
+          EOF
+          (cd import && sha256sum -c /tmp/expected.txt)
+          cat import/part-* | tr -d '\n\r ' | base64 -d > /tmp/source.txz
+          ls -l /tmp/source.txz
+          rm -rf import .github/workflows/import-source.yml
+          tar -xJf /tmp/source.txz -C .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Ajoute le code source de Cap"
+          git push origin HEAD:main
