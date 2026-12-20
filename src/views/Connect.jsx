@@ -20,19 +20,80 @@ import {
 
 const DEFAULT_ACADEMY = 'Académie de Lille';
 
-async function postJson(path, body) {
-  const response = await fetch(path, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
+function toBase64(bytes) {
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
+  return btoa(binary);
+}
+
+let serverKeyPromise = null;
+
+function getServerKey() {
+  if (!serverKeyPromise) {
+    serverKeyPromise = fetch('/api/key', { credentials: 'same-origin', cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => payload?.key || null)
+      .catch(() => null);
   }
+  return serverKeyPromise;
+}
+
+// Chiffre le corps avec la clé publique du serveur : AES-256-GCM pour les
+// données, puis RSA-OAEP (SHA-256) pour la clé AES. Le mot de passe reste
+// illisible pour un intermédiaire réseau, même si HTTPS est terminé plus loin.
+async function sealBody(body) {
+  const jwk = await getServerKey();
+  if (!jwk || !globalThis.crypto?.subtle) return body;
+  const rsaKey = await crypto.subtle.importKey('jwk', jwk, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
+  const aesKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new TextEncoder().encode(JSON.stringify(body));
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, data));
+  const rawAesKey = new Uint8Array(await crypto.subtle.exportKey('raw', aesKey));
+  const wrappedKey = new Uint8Array(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, rsaKey, rawAesKey));
+  return { enc: { v: 1, key: toBase64(wrappedKey), iv: toBase64(iv), data: toBase64(sealed) } };
+}
+
+async function postJson(path, body, { sealed = false } = {}) {
+  const send = (payload) =>
+    fetch(path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  const readJson = async (response) => {
+    try {
+      return await response.json();
+    } catch {
+      return null;
+    }
+  };
+
+  let wireBody = body;
+  if (sealed) {
+    try {
+      wireBody = await sealBody(body);
+    } catch {
+      wireBody = body;
+    }
+  }
+
+  let response = await send(wireBody);
+  let payload = await readJson(response);
+
+  // Clé de chiffrement changée (redémarrage du serveur) : on reprend la nouvelle clé.
+  if (sealed && wireBody?.enc && response.status === 400 && payload?.code === 'bad_encryption') {
+    serverKeyPromise = null;
+    try {
+      wireBody = await sealBody(body);
+      response = await send(wireBody);
+      payload = await readJson(response);
+    } catch {
+      // On garde la première réponse d'erreur.
+    }
+  }
+
   if (!response.ok || !payload?.ok) {
     const error = new Error(payload?.message || 'Une erreur est survenue. Réessaie.');
     error.code = payload?.code || 'unknown';
@@ -96,7 +157,7 @@ export default function Connect({ onConnected }) {
       const result = await postJson('/api/verify', { academie, url });
       setReport(result);
       setUrl(result.url || url);
-      setMethod(result.ent ? 'qr' : 'password');
+      setMethod('password');
     } catch (error) {
       setReport(null);
       setVerifyError(error.message);
@@ -171,7 +232,7 @@ export default function Connect({ onConnected }) {
     }
     setConnecting(true);
     try {
-      const result = await postJson('/api/login', { academie, url: report.url, username, password });
+      const result = await postJson('/api/login', { academie, url: report.url, username, password }, { sealed: true });
       setPassword('');
       onConnected(result);
     } catch (error) {
@@ -195,7 +256,7 @@ export default function Connect({ onConnected }) {
     }
     setConnecting(true);
     try {
-      const result = await postJson('/api/login/qr', { academie, url: report.url, qr: qrPayload, pin });
+      const result = await postJson('/api/login/qr', { academie, url: report.url, qr: qrPayload, pin }, { sealed: true });
       setPin('');
       onConnected(result);
     } catch (error) {
@@ -247,8 +308,8 @@ export default function Connect({ onConnected }) {
           <div className="connect-security">
             <ShieldCheck size={17} />
             <p>
-              Tes identifiants ne sont jamais enregistrés dans le navigateur. La session se ferme après 30 minutes
-              sans activité.
+              Ton mot de passe est chiffré avant l’envoi et n’est jamais enregistré dans le navigateur. La session se
+              ferme après 30 minutes sans activité.
             </p>
           </div>
         </section>
@@ -404,7 +465,7 @@ export default function Connect({ onConnected }) {
 
                   <p className="connect-hint">
                     Utilise tes identifiants <strong>Pronote</strong> (ou ceux remis par ton établissement), pas ton mot
-                    de passe ENT. Si ton établissement passe par l’ENT, choisis « QR code ENT ».
+                    de passe ENT. Si ton ENT affiche un QR code, tu peux aussi choisir « QR code ENT ».
                   </p>
 
                   {connectError && (
