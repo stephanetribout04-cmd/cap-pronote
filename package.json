@@ -1,0 +1,29 @@
+{
+  "name": "cap-pronote",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Cap. — un tableau de bord intelligent pour organiser Pronote.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node server/index.js",
+    "test": "node --test server/tests/*.test.js",
+    "dev:api": "node server/index.js"
+  },
+  "dependencies": {
+    "@blockshub/pawnote-lts": "^1.6.4",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "express": "^5.3.0",
+    "jsqr": "^1.4.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.4"
+  }
+}
