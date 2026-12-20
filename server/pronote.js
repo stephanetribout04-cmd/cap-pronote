@@ -137,7 +137,7 @@ export async function verifyPronote({ url, academie }) {
       id: 'ent',
       status: 'info',
       label: 'Accès protégé par l’ENT',
-      detail: `Ton Pronote redirige vers l’ENT ${ent.host}. Cap ne demande jamais ton mot de passe ENT : à l’étape 2, utilise l’onglet « QR code ENT ».`,
+      detail: `Ton Pronote passe par l’ENT ${ent.host}. À l’étape 2, utilise tes identifiants Pronote (pas ton mot de passe ENT). Le QR code fonctionne aussi si ton ENT l’autorise.`,
     });
   }
 
@@ -161,7 +161,7 @@ export async function verifyPronote({ url, academie }) {
       status: 'info',
       label: 'Connexion',
       detail: ent
-        ? `Connecte-toi une fois à Pronote via ton ENT (${ent.host}) dans ton navigateur, puis lie ton compte avec le QR code Pronote à l’étape 2.`
+        ? `Entre tes identifiants Pronote à l’étape 2 (souvent donnés par ton établissement, différents de ceux de l’ENT ${ent.host}). Si ton ENT affiche un QR code, tu peux aussi choisir « QR code ENT ».`
         : 'Avec tes identifiants Pronote si l’accès direct est activé par ton établissement. Si ton établissement passe par l’ENT (EduConnect), utilise la liaison par QR code.',
     },
   );
