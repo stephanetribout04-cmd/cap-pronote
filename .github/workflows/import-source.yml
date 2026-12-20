@@ -18,7 +18,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           run_import() {
-            set -eo pipefail
+            set -exo pipefail
+            pwd
+            ls -la
             cat > /tmp/expected.txt <<'EOF'
           720804f0a2728226ec39a1f294c77d8950888cfbb49d9fb9b67a8637238b281e  part-00
           f4c445eb35d67e2c7db0b19550b90ce989d97225eaa89b7665072a32fae7c77a  part-01
@@ -42,13 +44,12 @@ jobs:
             git commit -m "Ajoute le code source de Cap"
             git push origin HEAD:main
           }
-          run_import > /tmp/log.txt 2>&1
-          rc=$?
+          rc=0
+          run_import > /tmp/log.txt 2>&1 || rc=$?
           cat /tmp/log.txt
+          echo "rc=$rc"
           if [ "$rc" -ne 0 ]; then
-            cp /tmp/log.txt IMPORT-ERROR.txt
-            git add -f IMPORT-ERROR.txt
-            git commit -m "Journal d'erreur d'import" || true
-            git push origin HEAD:main || true
+            git status --short || true
+            git log --oneline -3 || true
             exit 1
           fi
