@@ -6,6 +6,7 @@ import {
   ApiError,
   createRateLimiter,
 } from './security.js';
+import { createCryptoBox } from './crypto-box.js';
 import {
   cleanupSessions,
   clearSessionCookie,
@@ -105,6 +106,23 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  const cryptoBox = createCryptoBox();
+
+  const badEncryption = () => new ApiError(400, 'bad_encryption', 'Requête chiffrée illisible. Recharge la page et réessaie.');
+  // Sensitive payloads arrive sealed by the browser (see crypto-box.js).
+  // Plain JSON stays accepted as a fallback when WebCrypto is unavailable.
+  const unlock = (body) => {
+    if (body && typeof body === 'object' && Object.hasOwn(body, 'enc')) {
+      const keys = Object.keys(body);
+      if (keys.length !== 1 || !body.enc || typeof body.enc !== 'object' || Array.isArray(body.enc)) throw badEncryption();
+      try {
+        return cryptoBox.decrypt(body.enc);
+      } catch {
+        throw badEncryption();
+      }
+    }
+    return body ?? {};
+  };
 
   // Minimal request log: method, path (without query), status and duration only.
   app.use((req, res, next) => {
@@ -135,6 +153,10 @@ export function createApp() {
 
   app.use('/api', express.json({ limit: '64kb', strict: true }));
 
+  app.get('/api/key', (req, res) => {
+    res.json({ ok: true, algorithm: 'RSA-OAEP-256+AES-256-GCM', key: cryptoBox.getPublicKey() });
+  });
+
   app.post('/api/verify', sameOrigin, rateLimit(verifyLimiter), async (req, res, next) => {
     try {
       const { url, academie } = req.body ?? {};
@@ -147,7 +169,7 @@ export function createApp() {
 
   app.post('/api/login', sameOrigin, rateLimit(loginLimiter), async (req, res, next) => {
     try {
-      const { url, username, password, academie } = req.body ?? {};
+      const { url, username, password, academie } = unlock(req.body);
       const result = await loginWithCredentials({ url, username, password, academie });
       const token = createSession({
         pawnoteSession: result.pawnoteSession,
@@ -163,7 +185,7 @@ export function createApp() {
 
   app.post('/api/login/qr', sameOrigin, rateLimit(qrLimiter), async (req, res, next) => {
     try {
-      const { url, qr, pin, academie } = req.body ?? {};
+      const { url, qr, pin, academie } = unlock(req.body);
       const result = await loginWithQr({ url, qr, pin, academie });
       const token = createSession({
         pawnoteSession: result.pawnoteSession,
