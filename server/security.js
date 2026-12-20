@@ -119,6 +119,7 @@ export async function assertPublicHost(url) {
  */
 export async function safeFetch(inputUrl, { maxBytes = 400_000, timeoutMs = 9000, maxRedirects = 4 } = {}) {
   let current = inputUrl instanceof URL ? inputUrl : normalizePronoteUrl(String(inputUrl));
+  const chain = [current.toString()];
 
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
     await assertPublicHost(current);
@@ -161,6 +162,7 @@ export async function safeFetch(inputUrl, { maxBytes = 400_000, timeoutMs = 9000
       }
       next.hash = '';
       current = next;
+      chain.push(current.toString());
       continue;
     }
 
@@ -184,6 +186,7 @@ export async function safeFetch(inputUrl, { maxBytes = 400_000, timeoutMs = 9000
       status: response.status,
       headers: response.headers,
       url: current.toString(),
+      chain,
       body: Buffer.concat(chunks).toString('utf8'),
     };
   }
