@@ -96,7 +96,7 @@ export default function Connect({ onConnected }) {
       const result = await postJson('/api/verify', { academie, url });
       setReport(result);
       setUrl(result.url || url);
-      setMethod('password');
+      setMethod(result.ent ? 'qr' : 'password');
     } catch (error) {
       setReport(null);
       setVerifyError(error.message);
