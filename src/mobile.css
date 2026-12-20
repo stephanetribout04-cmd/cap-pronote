@@ -1,0 +1,17 @@
+/* Téléphones étroits (≤ 420 px) : la barre de navigation basse garde ses 6 onglets visibles. */
+@media (max-width: 420px) {
+  .side-nav {
+    gap: 2px;
+  }
+
+  .nav-item {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 8px 2px 7px;
+  }
+
+  .nav-text {
+    font-size: 8px;
+    letter-spacing: 0;
+  }
+}
