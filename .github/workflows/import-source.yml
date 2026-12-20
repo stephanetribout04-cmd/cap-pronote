@@ -14,8 +14,12 @@ jobs:
           fetch-depth: 0
       - name: Extract source
         run: |
-          set -euo pipefail
-          cat > /tmp/expected.txt <<'EOF'
+          set -uo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          run_import() {
+            set -eo pipefail
+            cat > /tmp/expected.txt <<'EOF'
           720804f0a2728226ec39a1f294c77d8950888cfbb49d9fb9b67a8637238b281e  part-00
           f4c445eb35d67e2c7db0b19550b90ce989d97225eaa89b7665072a32fae7c77a  part-01
           a3983a3af2c225ca7e6f3ee0c4758966c48af60d51f4dc03fa1aa96c30571dde  part-02
@@ -29,13 +33,22 @@ jobs:
           48380b98aad01bc521ddebad167419ec5619db04d23a7dcf768f84308c748e2f  part-10
           3bad1863eb4751835b2843a8dcf83f7fd269b9d4f5f1e96737a10a9816183b17  part-11
           EOF
-          (cd import && sha256sum -c /tmp/expected.txt)
-          cat import/part-* | tr -d '\n\r ' | base64 -d > /tmp/source.txz
-          ls -l /tmp/source.txz
-          rm -rf import .github/workflows/import-source.yml
-          tar -xJf /tmp/source.txz -C .
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "Ajoute le code source de Cap"
-          git push origin HEAD:main
+            (cd import && sha256sum -c /tmp/expected.txt)
+            cat import/part-* | tr -d '\n\r ' | base64 -d > /tmp/source.txz
+            tar -tJf /tmp/source.txz
+            rm -rf import
+            tar -xJf /tmp/source.txz -C .
+            git add -A
+            git commit -m "Ajoute le code source de Cap"
+            git push origin HEAD:main
+          }
+          run_import > /tmp/log.txt 2>&1
+          rc=$?
+          cat /tmp/log.txt
+          if [ "$rc" -ne 0 ]; then
+            cp /tmp/log.txt IMPORT-ERROR.txt
+            git add -f IMPORT-ERROR.txt
+            git commit -m "Journal d'erreur d'import" || true
+            git push origin HEAD:main || true
+            exit 1
+          fi
